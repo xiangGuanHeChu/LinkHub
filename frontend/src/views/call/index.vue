@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import dayjs from 'dayjs';
 import { fetchCallLatency, fetchCallStats, fetchCalls, fetchSourceOptions } from '@/service/api/linkhub';
+import { useEcharts } from '@/hooks/common/echarts';
+import type { ECOption } from '@/hooks/common/echarts';
 
 const loading = ref(false);
 const rows = ref<Api.LinkHub.CallLog[]>([]);
@@ -19,6 +21,57 @@ const latency = ref<{
 }>();
 
 const query = reactive({ source_code: '', interface_code: '', success: '', keyword: '', page_no: 1, size: 20 });
+
+const latencyBars = computed(() => (Array.isArray(latency.value?.histogram) ? latency.value!.histogram : []));
+
+const latencyOption = computed<ECOption>(() => {
+  const bars = latencyBars.value;
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: any) => {
+        const p = Array.isArray(params) ? params[0] : params;
+        if (!p) return '';
+        const samples = latency.value?.samples ?? 0;
+        const pct = samples > 0 ? ((p.value / samples) * 100).toFixed(1) : '0.0';
+        return `${p.name}<br/>调用 ${p.value} 次（${pct}%）`;
+      }
+    },
+    grid: { left: 8, right: 8, top: 16, bottom: 0, containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: bars.map(b => b.label),
+      axisTick: { show: false },
+      axisLine: { lineStyle: { color: 'rgba(144,147,153,0.35)' } },
+      axisLabel: { fontSize: 10, interval: 0 }
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: 'rgba(144,147,153,0.15)' } },
+      axisLabel: { fontSize: 10 }
+    },
+    series: [
+      {
+        name: '调用量',
+        type: 'bar',
+        data: bars.map(b => b.count),
+        barMaxWidth: 26,
+        itemStyle: { borderRadius: [3, 3, 0, 0] },
+        label: { show: true, position: 'top', fontSize: 10 }
+      }
+    ]
+  };
+});
+
+// 同 home：容器由 v-if 控制，首次 init 时 options 快照是空的，需在 onRender 里重设
+const { domRef: latencyDomRef, updateOptions } = useEcharts(() => latencyOption.value, {
+  onRender: instance => {
+    instance.hideLoading();
+    instance.setOption(latencyOption.value, true);
+  }
+});
 
 async function load() {
   loading.value = true;
@@ -39,13 +92,13 @@ async function load() {
     total.value = res?.total ?? 0;
     stats.value = st;
     latency.value = lt;
+    await nextTick();
+    await updateOptions(() => latencyOption.value);
   } finally {
     loading.value = false;
   }
 }
 
-const latencyBars = computed(() => (Array.isArray(latency.value?.histogram) ? latency.value!.histogram : []));
-const maxLatency = computed(() => Math.max(1, ...latencyBars.value.map(x => x.count)));
 const timeText = (v?: string | null) => (v ? dayjs(v).format('MM-DD HH:mm:ss') : '-');
 
 onMounted(async () => {
@@ -121,20 +174,7 @@ onMounted(async () => {
           <span>调用耗时分布（近 24h，样本 {{ latency?.samples ?? 0 }} 次）</span>
           <span>P50 {{ latency?.p50 ?? 0 }}ms / P95 {{ latency?.p95 ?? 0 }}ms / P99 {{ latency?.p99 ?? 0 }}ms</span>
         </div>
-        <div class="h-70px flex items-end gap-4px">
-          <div
-            v-for="b in latencyBars"
-            :key="b.label"
-            class="flex-1 rounded-t bg-indigo-400"
-            :style="{ height: `${Math.max(3, (b.count / maxLatency) * 60)}px` }"
-            :title="`${b.label}: ${b.count} 次`"
-          />
-        </div>
-        <div class="mt-4px flex gap-4px">
-          <div v-for="b in latencyBars" :key="`${b.label}-t`" class="flex-1 text-center text-10px text-gray-400">
-            {{ b.label }}
-          </div>
-        </div>
+        <div ref="latencyDomRef" class="h-120px w-full" />
       </div>
 
       <ElTable v-loading="loading" :data="rows" style="width: 100%">
