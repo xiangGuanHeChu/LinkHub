@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import dayjs from 'dayjs';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import dayjs from 'dayjs';
 import { fetchDeadletterStats, fetchDeadletters, fetchReplay, fetchTasks } from '@/service/api/linkhub';
 
 const loading = ref(false);
@@ -37,11 +37,9 @@ async function load() {
 }
 
 async function replayAll() {
-  await ElMessageBox.confirm(
-    '重放会按主键回源重取最新数据后重新写入，确认重放当前筛选下所有待处理记录？',
-    '一键重放',
-    { type: 'warning' }
-  );
+  await ElMessageBox.confirm('重放会按主键回源重取最新数据后重新写入，确认重放当前筛选下所有待处理记录？', '一键重放', {
+    type: 'warning'
+  });
   replaying.value = true;
   try {
     const res = await fetchReplay({ task_code: query.task_code || undefined, limit: 500 });
@@ -67,24 +65,24 @@ onMounted(async () => {
 </script>
 
 <template>
-  <ElSpace direction="vertical" fill :size="16">
+  <div>
     <ElRow :gutter="16" class="gap-y-16px">
-      <ElCol :xs="12" :sm="6">
+      <ElCol :xs="12" :sm="8">
         <ElCard shadow="never" class="h-full rd-12px border-none">
           <div class="text-13px text-gray-500">待处理</div>
-          <div class="mt-6px text-24px font-600 text-red-500">{{ stats?.byStatus?.pending ?? 0 }}</div>
+          <div class="mt-6px text-24px text-red-500 font-600">{{ stats?.byStatus?.pending ?? 0 }}</div>
         </ElCard>
       </ElCol>
-      <ElCol :xs="12" :sm="6">
+      <ElCol :xs="12" :sm="8">
         <ElCard shadow="never" class="h-full rd-12px border-none">
           <div class="text-13px text-gray-500">已重放成功</div>
-          <div class="mt-6px text-24px font-600 text-green-600">{{ stats?.byStatus?.success ?? 0 }}</div>
+          <div class="mt-6px text-24px text-green-600 font-600">{{ stats?.byStatus?.success ?? 0 }}</div>
         </ElCard>
       </ElCol>
-      <ElCol :xs="24" :sm="12">
+      <ElCol :xs="24" :sm="8">
         <ElCard shadow="never" class="h-full rd-12px border-none">
           <div class="text-13px text-gray-500">失败阶段分布</div>
-          <div class="mt-8px flex gap-8px flex-wrap">
+          <div class="mt-8px flex flex-wrap gap-8px">
             <ElTag v-for="(v, k) in stats?.byStage || {}" :key="k" type="warning">{{ k }}: {{ v }}</ElTag>
             <span v-if="!Object.keys(stats?.byStage || {}).length" class="text-13px text-gray-400">暂无</span>
           </div>
@@ -92,7 +90,7 @@ onMounted(async () => {
       </ElCol>
     </ElRow>
 
-    <ElCard shadow="never" class="h-full rd-12px border-none">
+    <ElCard shadow="never" class="mt-16px h-full rd-12px border-none">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-8px">
           <div>
@@ -150,7 +148,7 @@ onMounted(async () => {
     <ElDialog v-model="rawVisible" title="失败时的原始 payload" width="640px">
       <pre class="json-box">{{ rawPayload }}</pre>
     </ElDialog>
-  </ElSpace>
+  </div>
 </template>
 
 <style scoped>

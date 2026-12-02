@@ -231,7 +231,7 @@ onMounted(load);
                 </ElSelect>
               </ElFormItem>
             </ElCol>
-            <ElCol :span="6">
+            <ElCol :span="12">
               <ElFormItem label="方法">
                 <ElSelect v-model="form.method" class="w-full">
                   <ElOption label="GET" value="GET" />
@@ -239,7 +239,7 @@ onMounted(load);
                 </ElSelect>
               </ElFormItem>
             </ElCol>
-            <ElCol :span="6">
+            <ElCol :span="12">
               <ElFormItem label="路径" required>
                 <ElInput v-model="form.path" placeholder="/api/erp/customers" />
               </ElFormItem>

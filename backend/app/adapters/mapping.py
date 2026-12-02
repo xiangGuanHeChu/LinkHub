@@ -127,6 +127,18 @@ def _apply_transform(value: Any, name: str, arg: Any = None, fmt: str | None = N
         return s[:keep] + "*" * max(len(s) - keep, 0)
     if name == "default_if_empty" and arg is not None:
         return value if str(value).strip() else arg
+    if name == "pluck" and arg:
+        # 结构归一化：把 [{cate_name: "A"}, {cate_name: "B"}] 压成 "A,B"。
+        # 同一个字段在列表接口可能是 "A,B" 字符串、在详情接口是对象数组，
+        # 不归一化的话两套结构会以不同类型落进同一个 JSON 列，下游无法消费。
+        if isinstance(value, (list, tuple)):
+            picked = [
+                str(item.get(arg))
+                for item in value
+                if isinstance(item, dict) and item.get(arg) not in (None, "")
+            ]
+            return ",".join(picked) if picked else None
+        return value if isinstance(value, str) else str(value)
     return value
 
 
@@ -181,9 +193,23 @@ def content_hash(payload: dict[str, Any]) -> str:
     return hashlib.sha1(blob.encode()).hexdigest()
 
 
+# 业务键候选：同时覆盖映射后的 camelCase（productName / customerName …）
+# 与源系统的 snake_case（product_name / customer_name …）。
+# 只认一种命名会让另一侧全部落空，biz_key 变 NULL、开放 API 的 keyword 检索失效。
+# 只放「人可读的名称类字段」：ID 类由 ext_id 承担检索，不重复占用 biz_key。
+_BIZ_KEY_FIELDS = (
+    # camelCase（映射后的标准结构常用写法）
+    "name", "customerName", "productName", "leadName", "goodsName", "title",
+    "orderNo", "customerCode", "productCode", "code",
+    # snake_case（未映射或源字段直接落地时）
+    "customer_name", "product_name", "lead_name", "goods_name", "order_no",
+    "customer_code", "product_code",
+)
+
+
 def extract_biz_key(mapped: dict[str, Any]) -> str | None:
     """供人工检索的业务键：优先常见字段。"""
-    for key in ("name", "customer_name", "product_name", "order_no", "title", "code"):
+    for key in _BIZ_KEY_FIELDS:
         v = mapped.get(key)
         if v:
             return str(v)[:255]

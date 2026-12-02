@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 
 from app.api.deps import AdminDep, SessionDep
 from app.core.response import ok, page
@@ -22,6 +22,7 @@ async def list_calls(
     run_id: int | None = None,
     request_id: str | None = None,
     success: bool | None = None,
+    keyword: str | None = None,
     page_no: int = 1,
     size: int = 20,
 ):
@@ -36,6 +37,16 @@ async def list_calls(
         where.append(ApiCallLog.request_id == request_id)
     if success is not None:
         where.append(ApiCallLog.success == success)
+    if keyword:
+        # 前端「URL / request_id」搜索框：同时匹配 URL、request_id 与错误信息
+        like = f"%{keyword}%"
+        where.append(
+            or_(
+                ApiCallLog.url.like(like),
+                ApiCallLog.request_id.like(like),
+                ApiCallLog.error_msg.like(like),
+            )
+        )
 
     total = await session.scalar(select(func.count()).select_from(ApiCallLog).where(*where)) or 0
     rows = (

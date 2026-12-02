@@ -3,7 +3,7 @@ import { apiRequest as request } from '../request';
 
 /** 数据源 */
 export function fetchSources(params?: Record<string, any>) {
-  return request<Api.LinkHub.Source[]>({ url: '/sources', method: 'get', params });
+  return request<{ list: Api.LinkHub.Source[]; total: number }>({ url: '/sources', method: 'get', params });
 }
 export function fetchSourceOptions() {
   return request<{ label: string; value: number; code: string }[]>({ url: '/sources/options', method: 'get' });
@@ -18,7 +18,14 @@ export function fetchDeleteSource(id: number) {
   return request({ url: `/sources/${id}`, method: 'delete' });
 }
 export function fetchTestSource(id: number) {
-  return request<{ ok: boolean; status: number | null; latencyMs: number; message: string }>({
+  return request<{
+    reachable: boolean;
+    latencyMs: number;
+    httpStatus: number | null;
+    message: string;
+    sample?: any;
+    total?: number | null;
+  }>({
     url: `/sources/${id}/test`,
     method: 'post'
   });
@@ -130,7 +137,14 @@ export function fetchCallStats(params?: Record<string, any>) {
   }>({ url: '/calls/stats', method: 'get', params });
 }
 export function fetchCallLatency(params?: Record<string, any>) {
-  return request<any[]>({ url: '/calls/latency', method: 'get', params });
+  return request<{
+    histogram: { label: string; count: number }[];
+    p50: number;
+    p95: number;
+    p99: number;
+    max: number;
+    samples: number;
+  }>({ url: '/calls/latency', method: 'get', params });
 }
 
 /** 落地数据 */

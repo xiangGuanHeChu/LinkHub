@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from fastapi import APIRouter
 
@@ -139,26 +140,41 @@ async def test_source(_: AdminDep, session: SessionDep, source_id: int):
         select(InterfaceDef).where(InterfaceDef.source_id == source_id).limit(1)
     )
     if iface is None:
-        return ok({"reachable": False, "message": "该数据源下还没有接口定义，无法探测"})
+        return ok(
+            {"reachable": False, "latencyMs": 0, "httpStatus": None,
+             "message": "该数据源下还没有接口定义，无法探测"}
+        )
 
     cfg = to_interface_config(iface)
     from dataclasses import replace
 
     cfg = replace(cfg, source_code=source.code, retry=type(cfg.retry)(max_retries=0))
 
+    started = time.perf_counter()
     async with GenericHttpAdapter(to_source_config(source), cfg) as adapter:
         try:
             result = await adapter.fetch_page(0, 1)
+            latency_ms = int((time.perf_counter() - started) * 1000)
             return ok(
                 {
                     "reachable": True,
+                    "latencyMs": latency_ms,
+                    "httpStatus": 200,
                     "message": "连通正常",
                     "sample": result.items[0] if result.items else None,
                     "total": result.total,
                 }
             )
         except Exception as e:  # noqa: BLE001
-            return ok({"reachable": False, "message": f"{type(e).__name__}: {e}"})
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            return ok(
+                {
+                    "reachable": False,
+                    "latencyMs": latency_ms,
+                    "httpStatus": getattr(e, "http_status", None),
+                    "message": f"{type(e).__name__}: {e}",
+                }
+            )
 
 
 @router.get("/sources/{source_id}/interfaces")

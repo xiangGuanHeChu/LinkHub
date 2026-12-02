@@ -234,3 +234,95 @@ async def preview_interface(_: AdminDep, session: SessionDep, interface_id: int,
                 "errors": errors,
             }
         )
+
+
+@router.post("/interfaces/{interface_id}/preview-detail")
+async def preview_detail(
+    _: AdminDep, session: SessionDep, interface_id: int, ext_id: str
+):
+    """详情调试器：按主键回源拉一条，展示原始数据 + 映射结果。
+
+    这是 preview 的「详情版」。preview 只能验证列表侧（fetch_page），
+    detail_path 配得对不对它完全看不出来——只有走死信重放才能间接发现配错。
+    有了这个端点就能直接调试详情配置：
+
+      1. detail_path 里的 {id}/{pk} 占位符是否拼对
+      2. detail_data_path 指向的层级是否取到对象
+      3. 详情结构套用同一套 field_mapping 是否能映射成功
+      4. 详情与列表的字段类型差异（如 cate_name 字符串 vs 对象数组）是否已被归一化
+    """
+    obj = await session.get(InterfaceDef, interface_id)
+    if obj is None:
+        raise NotFound("接口定义")
+    source = await session.get(IntegrationSource, obj.source_id)
+    if source is None:
+        raise NotFound("数据源")
+
+    if not obj.response_parser or not obj.response_parser.get("detail_path"):
+        raise AppError(
+            "该接口没有配置 response_parser.detail_path，无法回源取详情。"
+            "请在接口定义里补上 detail_path（如 /api/product/{id}）与 detail_data_path",
+            status=400,
+        )
+
+    cfg = replace(to_interface_config(obj), source_code=source.code)
+    cfg = replace(cfg, retry=replace(cfg.retry, max_retries=0))
+
+    detail_path = cfg.response.detail_path or ""
+    resolved_path = detail_path.replace("{id}", str(ext_id)).replace("{pk}", str(ext_id))
+
+    async with GenericHttpAdapter(to_source_config(source), cfg) as adapter:
+        try:
+            raw = await adapter.fetch_detail(str(ext_id))
+        except Exception as e:  # noqa: BLE001
+            return ok(
+                {
+                    "ok": False,
+                    "extId": ext_id,
+                    "detailPath": resolved_path,
+                    "detailDataPath": cfg.response.detail_data_path,
+                    "message": f"{type(e).__name__}: {e}",
+                    "raw": None,
+                    "mapped": None,
+                }
+            )
+
+        if raw is None:
+            return ok(
+                {
+                    "ok": False,
+                    "extId": ext_id,
+                    "detailPath": resolved_path,
+                    "detailDataPath": cfg.response.detail_data_path,
+                    "message": (
+                        f"请求成功但 detail_data_path="
+                        f"{cfg.response.detail_data_path} 没取到对象，请检查层级是否正确"
+                    ),
+                    "raw": None,
+                    "mapped": None,
+                }
+            )
+
+        try:
+            mapped = adapter.map_item(raw)
+            map_error = None
+        except Exception as e:  # noqa: BLE001
+            mapped = None
+            map_error = f"{type(e).__name__}: {e}"
+
+        return ok(
+            {
+                "ok": map_error is None,
+                "extId": ext_id,
+                "detailPath": resolved_path,
+                "detailDataPath": cfg.response.detail_data_path,
+                "message": (
+                    f"回源成功，拿到 {len(raw)} 个字段"
+                    if map_error is None
+                    else f"回源成功但映射失败: {map_error}"
+                ),
+                "raw": raw,
+                "mapped": mapped,
+                "mapError": map_error,
+            }
+        )

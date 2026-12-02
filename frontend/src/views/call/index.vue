@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import dayjs from 'dayjs';
 import { fetchCallLatency, fetchCallStats, fetchCalls, fetchSourceOptions } from '@/service/api/linkhub';
 
@@ -8,7 +8,15 @@ const rows = ref<Api.LinkHub.CallLog[]>([]);
 const total = ref(0);
 const sources = ref<{ label: string; value: number; code: string }[]>([]);
 const stats = ref<any>();
-const latency = ref<any[]>([]);
+// /calls/latency 返回 { histogram, p50, p95, p99, max, samples }，直方图在 histogram 里
+const latency = ref<{
+  histogram: { label: string; count: number }[];
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+  samples: number;
+}>();
 
 const query = reactive({ source_code: '', interface_code: '', success: '', keyword: '', page_no: 1, size: 20 });
 
@@ -25,10 +33,10 @@ async function load() {
     const [res, st, lt] = await Promise.all([
       fetchCalls(params),
       fetchCallStats({ source_code: query.source_code || undefined }),
-      fetchCallLatency({ interface_code: query.interface_code || undefined })
+      fetchCallLatency()
     ]);
-    rows.value = res.list;
-    total.value = res.total;
+    rows.value = Array.isArray(res?.list) ? res.list : [];
+    total.value = res?.total ?? 0;
     stats.value = st;
     latency.value = lt;
   } finally {
@@ -36,7 +44,8 @@ async function load() {
   }
 }
 
-const maxLatency = () => Math.max(1, ...latency.value.map(x => x.count));
+const latencyBars = computed(() => (Array.isArray(latency.value?.histogram) ? latency.value!.histogram : []));
+const maxLatency = computed(() => Math.max(1, ...latencyBars.value.map(x => x.count)));
 const timeText = (v?: string | null) => (v ? dayjs(v).format('MM-DD HH:mm:ss') : '-');
 
 onMounted(async () => {
@@ -46,7 +55,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <ElSpace direction="vertical" fill :size="16">
+  <div>
     <ElRow :gutter="16" class="gap-y-16px">
       <ElCol :xs="12" :sm="6">
         <ElCard shadow="never" class="h-full rd-12px border-none">
@@ -57,13 +66,13 @@ onMounted(async () => {
       <ElCol :xs="12" :sm="6">
         <ElCard shadow="never" class="h-full rd-12px border-none">
           <div class="text-13px text-gray-500">调用成功率</div>
-          <div class="mt-6px text-24px font-600 text-green-600">{{ stats?.success_rate ?? 100 }}%</div>
+          <div class="mt-6px text-24px text-green-600 font-600">{{ stats?.success_rate ?? 100 }}%</div>
         </ElCard>
       </ElCol>
       <ElCol :xs="12" :sm="6">
         <ElCard shadow="never" class="h-full rd-12px border-none">
           <div class="text-13px text-gray-500">P95 延迟</div>
-          <div class="mt-6px text-24px font-600 text-orange-500">{{ stats?.p95_latency_ms ?? 0 }}ms</div>
+          <div class="mt-6px text-24px text-orange-500 font-600">{{ stats?.p95_latency_ms ?? 0 }}ms</div>
         </ElCard>
       </ElCol>
       <ElCol :xs="12" :sm="6">
@@ -74,7 +83,7 @@ onMounted(async () => {
       </ElCol>
     </ElRow>
 
-    <ElCard shadow="never" class="h-full rd-12px border-none">
+    <ElCard shadow="never" class="mt-16px h-full rd-12px border-none">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-8px">
           <div>
@@ -82,29 +91,49 @@ onMounted(async () => {
             <span class="ml-8px text-12px text-gray-400">每个请求带 request_id，可按任务/接口检索</span>
           </div>
           <div class="flex items-center gap-8px">
-            <ElSelect v-model="query.source_code" clearable placeholder="全部数据源" style="width: 150px" @change="load">
+            <ElSelect
+              v-model="query.source_code"
+              clearable
+              placeholder="全部数据源"
+              style="width: 150px"
+              @change="load"
+            >
               <ElOption v-for="s in sources" :key="s.code" :label="s.code" :value="s.code" />
             </ElSelect>
             <ElSelect v-model="query.success" clearable placeholder="全部结果" style="width: 120px" @change="load">
               <ElOption label="成功" :value="true" />
               <ElOption label="失败" :value="false" />
             </ElSelect>
-            <ElInput v-model="query.keyword" placeholder="URL / request_id" style="width: 200px" clearable @change="load" />
+            <ElInput
+              v-model="query.keyword"
+              placeholder="URL / request_id"
+              style="width: 200px"
+              clearable
+              @change="load"
+            />
             <ElButton @click="load">查询</ElButton>
           </div>
         </div>
       </template>
 
-      <div v-if="latency.length" class="mb-16px">
-        <div class="mb-6px text-12px text-gray-500">调用量分布（按时间桶）</div>
-        <div class="flex items-end gap-4px h-70px">
+      <div v-if="latencyBars.length" class="mb-16px">
+        <div class="mb-6px flex items-center justify-between text-12px text-gray-500">
+          <span>调用耗时分布（近 24h，样本 {{ latency?.samples ?? 0 }} 次）</span>
+          <span>P50 {{ latency?.p50 ?? 0 }}ms / P95 {{ latency?.p95 ?? 0 }}ms / P99 {{ latency?.p99 ?? 0 }}ms</span>
+        </div>
+        <div class="h-70px flex items-end gap-4px">
           <div
-            v-for="b in latency"
-            :key="b.bucket"
+            v-for="b in latencyBars"
+            :key="b.label"
             class="flex-1 rounded-t bg-indigo-400"
-            :style="{ height: `${Math.max(3, (b.count / maxLatency()) * 60)}px` }"
-            :title="`${b.bucket}: ${b.count} 次`"
+            :style="{ height: `${Math.max(3, (b.count / maxLatency) * 60)}px` }"
+            :title="`${b.label}: ${b.count} 次`"
           />
+        </div>
+        <div class="mt-4px flex gap-4px">
+          <div v-for="b in latencyBars" :key="`${b.label}-t`" class="flex-1 text-center text-10px text-gray-400">
+            {{ b.label }}
+          </div>
         </div>
       </div>
 
@@ -139,5 +168,5 @@ onMounted(async () => {
         />
       </div>
     </ElCard>
-  </ElSpace>
+  </div>
 </template>

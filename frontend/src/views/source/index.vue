@@ -39,7 +39,9 @@ const form = reactive<any>({
 async function load() {
   loading.value = true;
   try {
-    rows.value = await fetchSources();
+    // /sources 返回的是分页对象 { list, total, ... }，不是裸数组
+    const res = await fetchSources({ size: 100 });
+    rows.value = Array.isArray(res?.list) ? res.list : [];
     limits.value = await fetchRateLimit();
   } finally {
     loading.value = false;
@@ -127,8 +129,9 @@ async function submit() {
 
 async function test(row: Api.LinkHub.Source) {
   const res = await fetchTestSource(row.id);
-  if (res.ok) {
-    ElMessage.success(`连通正常：HTTP ${res.status}，${res.latencyMs}ms`);
+  if (res.reachable) {
+    const http = res.httpStatus ? `HTTP ${res.httpStatus}，` : '';
+    ElMessage.success(`连通正常：${http}${res.latencyMs}ms`);
   } else {
     ElMessage.error(`连通失败：${res.message}`);
   }

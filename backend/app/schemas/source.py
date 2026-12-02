@@ -2,10 +2,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class SourceIn(BaseModel):
+def _to_camel(snake: str) -> str:
+    head, *rest = snake.split("_")
+    return head + "".join(w.capitalize() for w in rest)
+
+
+class CamelModel(BaseModel):
+    """请求体基类：同时接受 camelCase 与 snake_case。
+
+    管理台是 TS 写的，提交时用的是 camelCase（baseUrl / authType / interfaceId …），
+    而 ORM 与序列化输出用的是 snake_case。这里用 alias 生成器做双向兼容：
+    入参两种写法都收，model_dump() 仍按字段名（snake_case）输出给 ORM 使用。
+    """
+
+    model_config = ConfigDict(alias_generator=_to_camel, populate_by_name=True)
+
+
+class SourceIn(CamelModel):
     code: str = Field(..., max_length=64)
     name: str
     system_type: str = "OTHER"
@@ -20,7 +36,7 @@ class SourceIn(BaseModel):
     description: str | None = None
 
 
-class InterfaceIn(BaseModel):
+class InterfaceIn(CamelModel):
     source_id: int
     code: str = Field(..., max_length=64)
     name: str
@@ -39,7 +55,7 @@ class InterfaceIn(BaseModel):
     description: str | None = None
 
 
-class TaskIn(BaseModel):
+class TaskIn(CamelModel):
     code: str = Field(..., max_length=64)
     name: str
     interface_id: int

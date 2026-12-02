@@ -130,7 +130,7 @@ declare namespace Api {
       extId: string;
       bizKey?: string | null;
       payload: any;
-      contentHash: string;
+      contentHash?: string;
       watermarkValue?: string | null;
       syncedAt?: string;
       createdAt?: string;

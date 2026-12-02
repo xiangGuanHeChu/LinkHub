@@ -55,7 +55,8 @@ async def list_records(
                     "extId": r.ext_id,
                     "bizKey": r.biz_key,
                     "payload": r.payload,
-                    "watermark": r.watermark_value,
+                    "contentHash": r.content_hash,
+                    "watermarkValue": r.watermark_value,
                     "syncedAt": r.synced_at.strftime("%Y-%m-%d %H:%M:%S") if r.synced_at else None,
                     "createdAt": r.created_at.strftime("%Y-%m-%d %H:%M:%S") if r.created_at else None,
                 }
@@ -92,7 +93,7 @@ async def get_record(_: AdminDep, session: SessionDep, record_id: int):
             "bizKey": r.biz_key,
             "payload": r.payload,
             "contentHash": r.content_hash,
-            "watermark": r.watermark_value,
+            "watermarkValue": r.watermark_value,
             "syncedAt": r.synced_at.strftime("%Y-%m-%d %H:%M:%S") if r.synced_at else None,
         }
     )

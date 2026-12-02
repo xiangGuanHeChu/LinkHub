@@ -459,7 +459,6 @@ async def _resolve_watermark(
 # ---------------------------------------------------------------- 死信重放
 async def replay_failures(ids: list[int], *, request_id: str | None = None) -> dict[str, Any]:
     rid = bind_request_id(request_id)
-    _ = rid
     success, failed = 0, 0
 
     from contextlib import AsyncExitStack
@@ -468,6 +467,11 @@ async def replay_failures(ids: list[int], *, request_id: str | None = None) -> d
     from app.adapters.loader import to_interface_config, to_source_config
     from app.models.source import IntegrationSource, InterfaceDef
     from app.services.idempotent import upsert_record
+
+    async def _on_call(info: dict[str, Any]) -> None:
+        async with SessionLocal() as log_session:
+            log_session.add(ApiCallLog(request_id=rid, **{k: v for k, v in info.items() if k != "request_id"}))
+            await log_session.commit()
 
     async with SessionLocal() as session, AsyncExitStack() as stack:
         # 只取需要的列，避免重放过程中对象过期带来的隐式 IO
@@ -503,7 +507,11 @@ async def replay_failures(ids: list[int], *, request_id: str | None = None) -> d
                     cfg = replace(to_interface_config(iface), source_code=source.code)
                     adapters[iface_code] = (
                         await stack.enter_async_context(
-                            GenericHttpAdapter(to_source_config(source), cfg)
+                            # 重放同样要落调用日志：否则「回源重取」这个动作在
+                            # api_call_log 里查不到，排查死信时看不见上游调用链路
+                            GenericHttpAdapter(
+                                to_source_config(source), cfg, request_id=rid, on_call=_on_call
+                            )
                         ),
                         source.code,
                     )
